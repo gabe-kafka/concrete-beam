@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { REBAR_SIZES, type RebarSize } from "@/lib/concrete/rebar";
 import type { RebarLayer } from "@/lib/concrete/section";
 import { analyze } from "@/lib/concrete/analyze";
@@ -22,6 +22,40 @@ interface FaceConfig {
   num_layers: number;
   spacing: number;
   start_dist: number;
+}
+
+interface StaticsDemandImport {
+  combo: string;
+  muPos: number;
+  muNeg: number;
+  vu: number;
+  muPosMember: string;
+  muNegMember: string;
+  vuMember: string;
+  muPosStation: string;
+  muNegStation: string;
+  vuStation: string;
+}
+
+interface SimpleFlexureDesign {
+  status: "ok" | "none" | "infeasible";
+  As: number;
+  rho: number;
+  a: number;
+  phiMn: number;
+}
+
+interface SimpleShearDesign {
+  status: "ok" | "none";
+  Vc: number;
+  VsRequired: number;
+  AvPerS: number;
+}
+
+interface SimpleDesignResult {
+  positive: SimpleFlexureDesign;
+  negative: SimpleFlexureDesign;
+  shear: SimpleShearDesign;
 }
 
 const DEFAULT_BOTTOM: FaceConfig = {
@@ -132,6 +166,16 @@ export default function Home() {
   const [vu, setVu] = useState(0);
   const [maPos, setMaPos] = useState(0);
   const [maNeg, setMaNeg] = useState(0);
+  const [staticsImport, setStaticsImport] = useState<StaticsDemandImport | null>(null);
+
+  useEffect(() => {
+    const imported = parseStaticsImport(window.location.search);
+    if (!imported) return;
+    setStaticsImport(imported);
+    setMuPos(imported.muPos);
+    setMuNeg(imported.muNeg);
+    setVu(imported.vu);
+  }, []);
 
   const layers = useMemo(
     () => [...expandLayers("bottom", bot), ...expandLayers("top", top)],
@@ -159,6 +203,22 @@ export default function Home() {
   }), [b, h, fc, fy, layers, topCover, bottomCover, sideCover,
        stirrupSize, stirrupLegs, stirrupSpacing,
        muPos, muNeg, vu, maPos, maNeg]);
+
+  const simpleDesign = useMemo(
+    () =>
+      computeSimpleDesign({
+        b,
+        fc,
+        fy,
+        dPos: h - bot.start_dist,
+        dNeg: h - top.start_dist,
+        dShear: h - bot.start_dist,
+        muPos,
+        muNeg,
+        vu,
+      }),
+    [b, h, fc, fy, bot.start_dist, top.start_dist, muPos, muNeg, vu],
+  );
 
   const inputErrors = useMemo(
     () => validateInputs({
@@ -200,6 +260,8 @@ export default function Home() {
           className="border-r p-4 space-y-3 overflow-y-auto"
           style={{ borderColor: "var(--rule)", maxHeight: "calc(100vh - 33px)" }}
         >
+          {staticsImport && <StaticsImportPanel imported={staticsImport} />}
+
           <Section title="Section">
             <div className="grid grid-cols-2 gap-2">
               <NumberField label="b" units="in" value={b} onChange={setB} />
@@ -287,6 +349,12 @@ export default function Home() {
           ) : (
             <>
               <BeamSvg b={b} h={h} layers={layers} sideCover={sideCover} />
+              {(muPos > 0 || muNeg > 0 || vu > 0) && (
+                <SimpleDesignPanel
+                  result={simpleDesign}
+                  demands={{ muPos, muNeg, vu }}
+                />
+              )}
               {analysis.result && <ResultsPanel result={analysis.result} />}
             </>
           )}
@@ -316,6 +384,139 @@ function InputErrorPanel({ errors }: { errors: string[] }) {
   );
 }
 
+function StaticsImportPanel({ imported }: { imported: StaticsDemandImport }) {
+  return (
+    <Section title="Statics demand">
+      <div className="grid gap-1 text-xs tabular-nums">
+        <ImportRow label="combo" value={imported.combo || "—"} />
+        <ImportRow
+          label="Mu+"
+          value={`${fmt(imported.muPos, 1)} k·ft @ M${imported.muPosMember} l=${imported.muPosStation}`}
+        />
+        <ImportRow
+          label="Mu-"
+          value={`${fmt(imported.muNeg, 1)} k·ft @ M${imported.muNegMember} l=${imported.muNegStation}`}
+        />
+        <ImportRow
+          label="Vu"
+          value={`${fmt(imported.vu, 1)} k @ M${imported.vuMember} l=${imported.vuStation}`}
+        />
+      </div>
+    </Section>
+  );
+}
+
+function ImportRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <span style={{ color: "var(--dim)" }}>{label}</span>
+      <span className="text-right" style={{ color: "var(--foreground)" }}>
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function SimpleDesignPanel({
+  result,
+  demands,
+}: {
+  result: SimpleDesignResult;
+  demands: { muPos: number; muNeg: number; vu: number };
+}) {
+  return (
+    <div className="border p-3 text-xs" style={{ borderColor: "var(--rule)" }}>
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h3 className="uppercase tracking-wider" style={{ color: "var(--accent)" }}>
+          Simple design
+        </h3>
+        <span className="text-right uppercase tracking-wider" style={{ color: "var(--dim)" }}>
+          dictated section · no min/max
+        </span>
+      </div>
+      <div className="grid gap-3 md:grid-cols-3">
+        <SimpleFlexureCard
+          title="Bottom steel"
+          demand={demands.muPos}
+          result={result.positive}
+        />
+        <SimpleFlexureCard
+          title="Top steel"
+          demand={demands.muNeg}
+          result={result.negative}
+        />
+        <div className="border p-3" style={{ borderColor: "var(--rule)" }}>
+          <h4 className="mb-2 uppercase tracking-wider" style={{ color: "var(--dim)" }}>
+            Shear steel
+          </h4>
+          <SimpleRow label="Vu" value={`${fmt(demands.vu, 1)} k`} />
+          <SimpleRow label="Vc" value={`${fmt(result.shear.Vc, 1)} k`} />
+          <SimpleRow
+            label="Vs req"
+            value={`${fmt(result.shear.VsRequired, 1)} k`}
+          />
+          <SimpleRow
+            label="Av/s"
+            value={`${fmt(result.shear.AvPerS, 4)} in²/in`}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SimpleFlexureCard({
+  title,
+  demand,
+  result,
+}: {
+  title: string;
+  demand: number;
+  result: SimpleFlexureDesign;
+}) {
+  const status =
+    result.status === "none"
+      ? "n/a"
+      : result.status === "infeasible"
+        ? "infeasible"
+        : "ok";
+  const color =
+    result.status === "infeasible"
+      ? "var(--err)"
+      : result.status === "none"
+        ? "var(--dim)"
+        : "var(--ok)";
+
+  return (
+    <div className="border p-3" style={{ borderColor: "var(--rule)" }}>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h4 className="uppercase tracking-wider" style={{ color: "var(--dim)" }}>
+          {title}
+        </h4>
+        <span className="uppercase tracking-wider" style={{ color }}>
+          {status}
+        </span>
+      </div>
+      <SimpleRow label="Mu" value={`${fmt(demand, 1)} k·ft`} />
+      <SimpleRow label="As req" value={`${fmt(result.As, 3)} in²`} />
+      <SimpleRow label="rho" value={fmt(result.rho, 5)} />
+      <SimpleRow label="a" value={`${fmt(result.a, 2)} in`} />
+      <SimpleRow label="phiMn" value={`${fmt(result.phiMn, 1)} k·ft`} />
+    </div>
+  );
+}
+
+function SimpleRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 py-0.5">
+      <span style={{ color: "var(--dim)" }}>{label}</span>
+      <span className="text-right tabular-nums" style={{ color: "var(--foreground)" }}>
+        {value}
+      </span>
+    </div>
+  );
+}
+
 function ApiPreview({ body }: { body: unknown }) {
   const [open, setOpen] = useState(false);
   const json = JSON.stringify(body, null, 2);
@@ -338,4 +539,121 @@ function ApiPreview({ body }: { body: unknown }) {
       )}
     </div>
   );
+}
+
+function parseStaticsImport(search: string): StaticsDemandImport | null {
+  const params = new URLSearchParams(search);
+  if (params.get("source") !== "statics") return null;
+  const muPos = positiveParam(params, "muPos");
+  const muNeg = positiveParam(params, "muNeg");
+  const vu = positiveParam(params, "vu");
+  if (muPos === 0 && muNeg === 0 && vu === 0) return null;
+  return {
+    combo: params.get("combo") ?? "",
+    muPos,
+    muNeg,
+    vu,
+    muPosMember: params.get("muPosMember") ?? "—",
+    muNegMember: params.get("muNegMember") ?? "—",
+    vuMember: params.get("vuMember") ?? "—",
+    muPosStation: params.get("muPosStation") ?? "—",
+    muNegStation: params.get("muNegStation") ?? "—",
+    vuStation: params.get("vuStation") ?? "—",
+  };
+}
+
+function positiveParam(params: URLSearchParams, key: string): number {
+  const value = Number(params.get(key));
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function computeSimpleDesign({
+  b,
+  fc,
+  fy,
+  dPos,
+  dNeg,
+  dShear,
+  muPos,
+  muNeg,
+  vu,
+}: {
+  b: number;
+  fc: number;
+  fy: number;
+  dPos: number;
+  dNeg: number;
+  dShear: number;
+  muPos: number;
+  muNeg: number;
+  vu: number;
+}): SimpleDesignResult {
+  return {
+    positive: simpleFlexureDesign(muPos, b, dPos, fc, fy),
+    negative: simpleFlexureDesign(muNeg, b, dNeg, fc, fy),
+    shear: simpleShearDesign(vu, b, dShear, fc, fy),
+  };
+}
+
+function simpleFlexureDesign(
+  Mu: number,
+  b: number,
+  d: number,
+  fc: number,
+  fy: number,
+): SimpleFlexureDesign {
+  if (!(Mu > 0)) {
+    return { status: "none", As: 0, rho: 0, a: 0, phiMn: 0 };
+  }
+  if (!(b > 0) || !(d > 0) || !(fc > 0) || !(fy > 0)) {
+    return { status: "infeasible", As: 0, rho: 0, a: 0, phiMn: 0 };
+  }
+
+  const phi = 0.9;
+  const m = 0.85 * fc;
+  const muKipIn = Mu * 12;
+  const rn = muKipIn / (phi * b * d * d);
+  const radicand = 1 - (2 * rn) / m;
+  if (radicand < 0) {
+    return { status: "infeasible", As: 0, rho: 0, a: 0, phiMn: 0 };
+  }
+
+  const rho = (m / fy) * (1 - Math.sqrt(radicand));
+  const As = rho * b * d;
+  const a = (As * fy) / (m * b);
+  const mn = (As * fy * (d - a / 2)) / 12;
+  return {
+    status: "ok",
+    As,
+    rho,
+    a,
+    phiMn: phi * mn,
+  };
+}
+
+function simpleShearDesign(
+  Vu: number,
+  b: number,
+  d: number,
+  fc: number,
+  fy: number,
+): SimpleShearDesign {
+  if (!(Vu > 0)) {
+    return { status: "none", Vc: 0, VsRequired: 0, AvPerS: 0 };
+  }
+  if (!(b > 0) || !(d > 0) || !(fc > 0) || !(fy > 0)) {
+    return { status: "ok", Vc: 0, VsRequired: 0, AvPerS: 0 };
+  }
+  const phi = 0.75;
+  const fcPsi = fc * 1000;
+  const fyPsi = fy * 1000;
+  const vc = (2 * Math.sqrt(fcPsi) * b * d) / 1000;
+  const vsRequired = Math.max(0, Vu / phi - vc);
+  const avPerS = vsRequired > 0 ? (vsRequired * 1000) / (fyPsi * d) : 0;
+  return { status: "ok", Vc: vc, VsRequired: vsRequired, AvPerS: avPerS };
+}
+
+function fmt(value: number, digits = 2): string {
+  if (!Number.isFinite(value)) return "—";
+  return value.toFixed(digits);
 }
