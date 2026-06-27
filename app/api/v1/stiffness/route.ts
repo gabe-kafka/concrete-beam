@@ -19,19 +19,24 @@ export async function POST(req: Request) {
   const verr = validateStiffness(r.body);
   if (verr) return jsonError(verr, 400, cors);
 
-  const body = r.body as StiffnessRequest;
-  const g = computeGeometry(body.section);
-  const stiffness = computeStiffness({
-    fc: g.fc,
-    b: g.b, h: g.h,
-    d_pos: g.d_pos, d_prime_pos: g.d_prime_pos || 0,
-    As_pos: g.As_bottom, As_prime_pos: g.As_top,
-    d_neg: g.d_neg, d_prime_neg: g.d_prime_neg || 0,
-    As_neg: g.As_top, As_prime_neg: g.As_bottom,
-    Ma_pos_kipft: body.Ma_pos_kipft,
-    Ma_neg_kipft: body.Ma_neg_kipft,
-  });
+  try {
+    const body = r.body as StiffnessRequest;
+    const g = computeGeometry(body.section);
+    const stiffness = computeStiffness({
+      fc: g.fc,
+      b: g.b, h: g.h,
+      d_pos: g.d_pos, d_prime_pos: g.d_prime_pos || 0,
+      As_pos: g.As_bottom, As_prime_pos: g.As_top,
+      d_neg: g.d_neg, d_prime_neg: g.d_prime_neg || 0,
+      As_neg: g.As_top, As_prime_neg: g.As_bottom,
+      Ma_pos_kipft: body.Ma_pos_kipft,
+      Ma_neg_kipft: body.Ma_neg_kipft,
+    });
 
-  const res: StiffnessResponse = { ok: true, ...stiffness };
-  return NextResponse.json(res, { headers: cors });
+    const res: StiffnessResponse = { ok: true, ...stiffness };
+    return NextResponse.json(res, { headers: cors });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unexpected computation error.";
+    return jsonError({ ok: false, error: "internal_error", message }, 500, cors);
+  }
 }

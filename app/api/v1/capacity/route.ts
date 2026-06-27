@@ -18,24 +18,29 @@ export async function POST(req: Request) {
   const verr = validateCapacity(r.body);
   if (verr) return jsonError(verr, 400, cors);
 
-  const body = r.body as CapacityRequest;
-  const g = computeGeometry(body.section);
-  const positive = computePhiMn({
-    fc: g.fc, fy: g.fy, b: g.b,
-    d: g.d_pos, As: g.As_bottom,
-    As_prime: g.As_top, d_prime: g.d_prime_pos || 0,
-  });
-  const negative = computePhiMn({
-    fc: g.fc, fy: g.fy, b: g.b,
-    d: g.d_neg, As: g.As_top,
-    As_prime: g.As_bottom, d_prime: g.d_prime_neg || 0,
-  });
+  try {
+    const body = r.body as CapacityRequest;
+    const g = computeGeometry(body.section);
+    const positive = computePhiMn({
+      fc: g.fc, fy: g.fy, b: g.b,
+      d: g.d_pos, As: g.As_bottom,
+      As_prime: g.As_top, d_prime: g.d_prime_pos || 0,
+    });
+    const negative = computePhiMn({
+      fc: g.fc, fy: g.fy, b: g.b,
+      d: g.d_neg, As: g.As_top,
+      As_prime: g.As_bottom, d_prime: g.d_prime_neg || 0,
+    });
 
-  const dForShear = Number.isFinite(g.d_pos) ? g.d_pos : Number.isFinite(g.d_neg) ? g.d_neg : 0;
-  const shear = body.shear && dForShear > 0
-    ? computePhiVn({ fc: g.fc, fy: g.fy, b: g.b, d: dForShear, shear: body.shear })
-    : null;
+    const dForShear = Number.isFinite(g.d_pos) ? g.d_pos : Number.isFinite(g.d_neg) ? g.d_neg : 0;
+    const shear = body.shear && dForShear > 0
+      ? computePhiVn({ fc: g.fc, fy: g.fy, b: g.b, d: dForShear, shear: body.shear })
+      : null;
 
-  const res: CapacityResponse = { ok: true, positive, negative, shear };
-  return NextResponse.json(res, { headers: cors });
+    const res: CapacityResponse = { ok: true, positive, negative, shear };
+    return NextResponse.json(res, { headers: cors });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unexpected computation error.";
+    return jsonError({ ok: false, error: "internal_error", message }, 500, cors);
+  }
 }

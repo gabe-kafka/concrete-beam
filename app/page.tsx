@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { REBAR_SIZES, type RebarSize } from "@/lib/concrete/rebar";
 import type { RebarLayer } from "@/lib/concrete/section";
-import { analyze } from "@/lib/concrete/analyze";
+import { analyze, type AnalyzeResult } from "@/lib/concrete/analyze";
 import Header from "./_components/Header";
 import BeamSvg from "./_components/BeamSvg";
 import ResultsPanel from "./_components/ResultsPanel";
@@ -94,7 +94,14 @@ export default function Home() {
        stirrupSize, stirrupLegs, stirrupSpacing,
        muPos, muNeg, vu, maPos, maNeg]);
 
-  const result = useMemo(() => analyze(analyzeInput), [analyzeInput]);
+  const { result, error } = useMemo<{ result: AnalyzeResult | null; error: string | null }>(() => {
+    try {
+      return { result: analyze(analyzeInput), error: null };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unexpected computation error.";
+      return { result: null, error: message };
+    }
+  }, [analyzeInput]);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -189,10 +196,18 @@ export default function Home() {
         {/* Visualization + results */}
         <main className="p-4 space-y-4 overflow-y-auto" style={{ maxHeight: "calc(100vh - 33px)" }}>
           <BeamSvg b={b} h={h} layers={layers} sideCover={sideCover} />
-          <ResultsPanel result={result} />
+          {error ? <ErrorBanner message={error} /> : result && <ResultsPanel result={result} />}
           <ApiPreview body={analyzeInput} />
         </main>
       </div>
+    </div>
+  );
+}
+
+function ErrorBanner({ message }: { message: string }): ReactNode {
+  return (
+    <div className="border p-4 text-sm" style={{ borderColor: "var(--err)", color: "var(--err)" }}>
+      <strong>Computation error:</strong> {message}
     </div>
   );
 }

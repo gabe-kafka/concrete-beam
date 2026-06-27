@@ -33,11 +33,14 @@ export interface CrackedInput {
 export interface CrackedResult {
   kd: number;        // in, cracked NA from compression face
   Icr: number;       // in⁴
+  warning?: string;
 }
 
 export function crackedNA(input: CrackedInput): CrackedResult {
   const { b, d, d_prime, As, As_prime, Ec_ksi, Es_ksi } = input;
-  if (As <= 0 || d <= 0) return { kd: NaN, Icr: NaN };
+  if (As <= 0 || d <= 0) {
+    return { kd: NaN, Icr: NaN, warning: "No tension steel or zero depth — cracked-section properties unavailable." };
+  }
 
   const n = Es_ksi / Ec_ksi;
   const useCompSteel = As_prime > 0 && d_prime > 0;
@@ -47,7 +50,9 @@ export function crackedNA(input: CrackedInput): CrackedResult {
   const B = (useCompSteel ? (n - 1) * As_prime : 0) + n * As;
   const C = -((useCompSteel ? (n - 1) * As_prime * d_prime : 0) + n * As * d);
   const disc = B * B - 4 * A * C;
-  if (disc < 0) return { kd: NaN, Icr: NaN };
+  if (disc < 0) {
+    return { kd: NaN, Icr: NaN, warning: "Negative discriminant in cracked-NA quadratic — check section geometry." };
+  }
   const c = (-B + Math.sqrt(disc)) / (2 * A);
 
   const Icr =
@@ -88,6 +93,7 @@ export interface OneSidedStiffness {
   Ma_over_Mcr: number;
   /** Ie / Ig — fraction of gross stiffness retained. */
   Ie_over_Ig: number;
+  warnings: string[];
 }
 
 export interface SectionStiffnessResult {
@@ -131,11 +137,13 @@ export function computeStiffness(input: SectionStiffnessInput): SectionStiffness
     As_prime: number,
     Ma_kipft: number | undefined,
   ): OneSidedStiffness => {
+    const warnings: string[] = [];
     const cr = crackedNA({
       b: input.b, d, d_prime,
       As, As_prime,
       Ec_ksi, Es_ksi: E_S_KSI_CONST,
     });
+    if (cr.warning) warnings.push(cr.warning);
     const haveMa = Ma_kipft !== undefined && Ma_kipft > 0;
     const is_cracked = haveMa && Number.isFinite(cr.Icr) && Ma_kipft! > Mcr_eff;
 
@@ -161,6 +169,7 @@ export function computeStiffness(input: SectionStiffnessInput): SectionStiffness
       is_cracked,
       Ma_over_Mcr: haveMa ? Ma_kipft! / Mcr_kipft : NaN,
       Ie_over_Ig: Ig > 0 ? Ie / Ig : NaN,
+      warnings,
     };
   };
 
