@@ -3,14 +3,14 @@
 import { NextResponse } from "next/server";
 import type { CapacityRequest, CapacityResponse } from "@/lib/api/types";
 import { validateCapacity } from "@/lib/api/validate";
-import { corsHeaders, jsonError, preflight, readJson } from "@/lib/api/http";
+import { corsHeaders, jsonError, preflight, readJson, safeHandler } from "@/lib/api/http";
 import { computeGeometry } from "@/lib/concrete/section";
 import { computePhiMn } from "@/lib/concrete/flexure";
 import { computePhiVn } from "@/lib/concrete/shear";
 
 export const OPTIONS = (req: Request) => preflight(req);
 
-export async function POST(req: Request) {
+export const POST = safeHandler(async function POST(req: Request) {
   const cors = corsHeaders(req.headers.get("origin"));
   const r = await readJson(req);
   if ("error" in r) return jsonError(r.error, 400, cors);
@@ -38,4 +38,4 @@ export async function POST(req: Request) {
 
   const res: CapacityResponse = { ok: true, positive, negative, shear };
   return NextResponse.json(res, { headers: cors });
-}
+});

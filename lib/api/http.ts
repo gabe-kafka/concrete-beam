@@ -4,12 +4,13 @@ import { NextResponse } from "next/server";
 import type { ApiError } from "./types";
 
 const PROD_HOSTNAME = process.env.NEXT_PUBLIC_APP_HOSTNAME ?? "";
+const IS_DEV = process.env.NODE_ENV === "development";
 
 function isAllowedOrigin(origin: string | null): boolean {
   if (!origin) return false;
   try {
     const u = new URL(origin);
-    if (u.hostname === "localhost" || u.hostname === "127.0.0.1") return true;
+    if (IS_DEV && (u.hostname === "localhost" || u.hostname === "127.0.0.1")) return true;
     if (PROD_HOSTNAME && u.hostname === PROD_HOSTNAME) return true;
     return false;
   } catch {
@@ -48,4 +49,21 @@ export function preflight(req: Request) {
     status: 204,
     headers: corsHeaders(req.headers.get("origin")),
   });
+}
+
+export function safeHandler(
+  handler: (req: Request) => Promise<Response>,
+): (req: Request) => Promise<Response> {
+  return async (req: Request) => {
+    const cors = corsHeaders(req.headers.get("origin"));
+    try {
+      return await handler(req);
+    } catch {
+      return jsonError(
+        { ok: false, error: "internal_error", message: "An unexpected error occurred." },
+        500,
+        cors,
+      );
+    }
+  };
 }
