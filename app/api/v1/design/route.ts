@@ -18,32 +18,37 @@ export async function POST(req: Request) {
   const verr = validateDesign(r.body);
   if (verr) return jsonError(verr, 400, cors);
 
-  const body = r.body as DesignRequest;
-  const phi = body.phi;
+  try {
+    const body = r.body as DesignRequest;
+    const phi = body.phi;
 
-  let positive: DesignFaceWire | undefined;
-  let negative: DesignFaceWire | undefined;
+    let positive: DesignFaceWire | undefined;
+    let negative: DesignFaceWire | undefined;
 
-  if (body.Mu_pos_kipft !== undefined && body.Mu_pos_kipft >= 0) {
-    positive = designFace({
-      Mu_kipft: body.Mu_pos_kipft,
-      fc: body.fc, fy: body.fy,
-      b: body.b, d: body.d_pos,
-      d_prime: body.d_prime_pos,
-      phi,
-    });
+    if (body.Mu_pos_kipft !== undefined && body.Mu_pos_kipft >= 0) {
+      positive = designFace({
+        Mu_kipft: body.Mu_pos_kipft,
+        fc: body.fc, fy: body.fy,
+        b: body.b, d: body.d_pos,
+        d_prime: body.d_prime_pos,
+        phi,
+      });
+    }
+    if (body.Mu_neg_kipft !== undefined && body.Mu_neg_kipft >= 0) {
+      const d_neg = body.d_neg ?? body.d_pos;
+      negative = designFace({
+        Mu_kipft: body.Mu_neg_kipft,
+        fc: body.fc, fy: body.fy,
+        b: body.b, d: d_neg,
+        d_prime: body.d_prime_neg,
+        phi,
+      });
+    }
+
+    const res: DesignResponse = { ok: true, positive, negative };
+    return NextResponse.json(res, { headers: cors });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unexpected computation error.";
+    return jsonError({ ok: false, error: "internal_error", message }, 500, cors);
   }
-  if (body.Mu_neg_kipft !== undefined && body.Mu_neg_kipft >= 0) {
-    const d_neg = body.d_neg ?? body.d_pos;
-    negative = designFace({
-      Mu_kipft: body.Mu_neg_kipft,
-      fc: body.fc, fy: body.fy,
-      b: body.b, d: d_neg,
-      d_prime: body.d_prime_neg,
-      phi,
-    });
-  }
-
-  const res: DesignResponse = { ok: true, positive, negative };
-  return NextResponse.json(res, { headers: cors });
 }

@@ -41,6 +41,13 @@ function FaceStiffness({ label, face }: { label: string; face: OneSidedStiffness
         { k: "Ma / Mcr", v: hasMa ? n(face.Ma_over_Mcr, 2) : "—", dim: true },
         { k: "EIeff", v: `${n(face.EIeff_kipin2, 0)} k·in²` },
       ]} />
+      {face.warnings.length > 0 && (
+        <ul className="mt-1 space-y-0.5">
+          {face.warnings.map((w, i) => (
+            <li key={i} style={{ color: "var(--warn)" }}>{w}</li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

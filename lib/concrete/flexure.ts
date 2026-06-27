@@ -127,7 +127,7 @@ export function computePhiMn(input: FlexureInput): FlexureResult {
     }
   }
 
-  const eps_t = c < d ? EPS_CU * (d - c) / c : 0;
+  const eps_t = c > 0 && c < d ? EPS_CU * (d - c) / c : 0;
   const { phi, cls } = classify(eps_t, fy);
 
   if (cls === "transition") {
