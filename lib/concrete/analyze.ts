@@ -8,10 +8,11 @@ import {
   computeGeometry,
   type SectionGeometry,
 } from "./section";
-import { computePhiMn, type FlexureResult } from "./flexure";
-import { computePhiVn, type ShearReinf, type ShearResult } from "./shear";
+import { type FlexureResult } from "./flexure";
+import { type ShearReinf, type ShearResult } from "./shear";
 import { computeStiffness, type SectionStiffnessResult } from "./stiffness";
 import { reinforcementChecks, type CheckResult } from "./checks";
+import { computeCapacity } from "./capacity";
 
 export interface BeamDemands {
   Mu_pos_kipft?: number;   // factored sagging moment (tension at bottom)
@@ -64,41 +65,7 @@ export function analyze(input: AnalyzeInput): AnalyzeResult {
   const geometry = computeGeometry(section);
   const layers: RebarLayer[] = section.layers;
 
-  // Positive moment: tension at bottom (As = As_bottom), comp at top.
-  const positive = computePhiMn({
-    fc: geometry.fc, fy: geometry.fy, b: geometry.b,
-    d: geometry.d_pos,
-    As: geometry.As_bottom,
-    As_prime: geometry.As_top,
-    d_prime: geometry.d_prime_pos || 0,
-  });
-
-  // Negative moment: tension at top (As = As_top), comp at bottom.
-  const negative = computePhiMn({
-    fc: geometry.fc, fy: geometry.fy, b: geometry.b,
-    d: geometry.d_neg,
-    As: geometry.As_top,
-    As_prime: geometry.As_bottom,
-    d_prime: geometry.d_prime_neg || 0,
-  });
-
-  // Shear uses the larger d for conservatism (or whichever face is in
-  // tension). Per ACI we use d for the active tension face; for the
-  // stand-alone /capacity output we just use d_pos when available.
-  const dForShear = Number.isFinite(geometry.d_pos)
-    ? geometry.d_pos
-    : Number.isFinite(geometry.d_neg)
-      ? geometry.d_neg
-      : 0;
-
-  const shear: ShearResult | null =
-    input.shear && dForShear > 0
-      ? computePhiVn({
-          fc: geometry.fc, fy: geometry.fy,
-          b: geometry.b, d: dForShear,
-          shear: input.shear,
-        })
-      : null;
+  const { positive, negative, shear } = computeCapacity(geometry, input.shear);
 
   const stiffness = computeStiffness({
     fc: geometry.fc,
