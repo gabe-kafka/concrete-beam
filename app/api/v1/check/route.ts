@@ -5,12 +5,12 @@
 import { NextResponse } from "next/server";
 import type { CheckRequest, CheckResponse } from "@/lib/api/types";
 import { validateCheck } from "@/lib/api/validate";
-import { corsHeaders, jsonError, preflight, readJson } from "@/lib/api/http";
+import { corsHeaders, jsonError, preflight, readJson, safeHandler } from "@/lib/api/http";
 import { analyze } from "@/lib/concrete/analyze";
 
 export const OPTIONS = (req: Request) => preflight(req);
 
-export async function POST(req: Request) {
+export const POST = safeHandler(async function POST(req: Request) {
   const cors = corsHeaders(req.headers.get("origin"));
   const r = await readJson(req);
   if ("error" in r) return jsonError(r.error, 400, cors);
@@ -47,4 +47,4 @@ export async function POST(req: Request) {
     demand_check: result.demand_check,
   };
   return NextResponse.json(res, { headers: cors });
-}
+});

@@ -21,6 +21,8 @@ const fail = (message: string): ApiError => ({
   message,
 });
 
+const MAX_LAYERS = 20;
+
 function isFiniteNumber(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
 }
@@ -37,6 +39,7 @@ function validateSection(section: unknown): ApiError | null {
     }
   }
   if (!Array.isArray(s.layers)) return fail("`section.layers` must be an array.");
+  if (s.layers.length > MAX_LAYERS) return fail(`\`section.layers\` exceeds maximum of ${MAX_LAYERS}.`);
   for (let i = 0; i < s.layers.length; i++) {
     const layer = s.layers[i] as Partial<WireRebarLayer>;
     if (!layer || (layer.side !== "top" && layer.side !== "bottom")) {
